@@ -14,7 +14,7 @@
 
 The listing shows the kitchen. **MetroPulse gives you the questions to ask the landlord, each backed by a public record.**
 
-Enter a Metro Vancouver address and get a short "Before you sign" brief: open bylaw issues at that building, major construction and street work close by, flood mapping, how often transit really runs, and the schools, child care and parks within a walk. The map, scores and raw records sit underneath.
+Enter a Metro Vancouver address and get a short "Before you sign" brief: open bylaw issues at that building, when it was built, average rents in the area, major construction and street work close by, flood mapping, how often transit really runs, and the schools, child care and parks within a walk. The map, scores and raw records sit underneath.
 
 [Explore the report](#-try-it-locally) · [Check coverage](#-where-does-it-work) · [**Contribute**](#-contribute) · [See the roadmap](docs/IMPLEMENTATION_PLAN.md) · [Read the blueprint](docs/BLUEPRINT.md)
 
@@ -113,10 +113,10 @@ A dropped pin is matched to its municipality through the BC geocoder. Checking a
 
 These are implemented adapters, **not a live availability guarantee**. Upstream endpoints and fields must be verified before launch.
 
-| Location | Transit schedule¹ | Schools, child care | DriveBC roads | 311, permits, rental standards, street work, floodplain, parks | Score |
-| --- | --- | --- | --- | --- | --- |
-| Vancouver | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Rest of Metro Vancouver | ✓ | ✓ | ✓ | — | — |
+| Location | Transit schedule¹ | Area rents | Schools, child care | DriveBC roads | 311, permits, rental standards, street work, floodplain, year built, parks | Score |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vancouver | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Rest of Metro Vancouver | ✓ | ✓ | ✓ | ✓ | — | — |
 
 ¹ Live delays and alerts also need a TransLink key. Surrey publishes permits without coordinates and Burnaby has no permit layer, so neither can be placed near an address yet. “—” means no adapter yet. Missing data appears as unavailable, rather than a reassuring zero. While a city dataset is being republished it is reported as unavailable, because partial counts would look like good news.
 
@@ -155,7 +155,9 @@ npm run build:stops /tmp/gtfs
 npm run build:places
 ```
 
-[`refresh-data.yml`](.github/workflows/refresh-data.yml) does this weekly and opens a pull request. Home-based child care is left out on purpose, since those records can name a private person at their home.
+Area rents come from an annual survey: once a year, follow the steps at the top of [`scripts/build-rents.ts`](scripts/build-rents.ts).
+
+[`refresh-data.yml`](.github/workflows/refresh-data.yml) does the transit and places data weekly and opens a pull request. Home-based child care is left out on purpose, since those records can name a private person at their home.
 
 </details>
 

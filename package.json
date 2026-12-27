@@ -9,6 +9,7 @@
     "dev:api": "node --experimental-strip-types scripts/dev-api.ts",
     "build:stops": "node --experimental-strip-types scripts/build-stops.ts",
     "build:places": "node --experimental-strip-types scripts/build-places.ts",
+    "build:rents": "node --experimental-strip-types scripts/build-rents.ts",
     "verify:sources": "node --experimental-strip-types scripts/verify-sources.ts",
     "test": "vitest run",
     "test:watch": "vitest",

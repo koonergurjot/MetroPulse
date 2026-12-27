@@ -151,6 +151,30 @@ export interface PulseScore {
   coverage: number;
 }
 
+/** From the city's property tax report. Assessed values are deliberately left out. */
+export interface PropertyFacts {
+  /** Differs from `yearBuiltLast` only when the address has several buildings. */
+  yearBuiltFirst: number;
+  yearBuiltLast: number;
+  /** Year of the last major improvement, when later than construction. */
+  improvedYear: number | null;
+  /** District code, e.g. "RM-4". */
+  zoning: string | null;
+  zoningClass: string | null;
+  reportYear: number;
+}
+
+/** Null cells were suppressed by CMHC as too unreliable to publish. */
+export interface AreaRents {
+  zone: string;
+  surveyDate: string;
+  units: Array<{
+    type: string;
+    rent: { value: number; useWithCaution: boolean } | null;
+    vacancy: { value: number; useWithCaution: boolean } | null;
+  }>;
+}
+
 export interface PulseResponse {
   location: ResolvedLocation;
   radiusM: number;
@@ -164,6 +188,10 @@ export interface PulseResponse {
   };
   /** Mapped flood-hazard area containing this point. Null when none, or when not checked (see `sources`). */
   floodplain: { name: string; description: string | null; url: string | null } | null;
+  /** City property record for this exact address. Null when none was found or it was not checked (see `sources`). */
+  property: PropertyFacts | null;
+  /** CMHC averages for the survey zone around this point. Never scored. */
+  rents: AreaRents | null;
   nearby: NearbyPlace[];
   brief: BriefItem[];
   sources: Array<Omit<SourceResult<unknown>, 'data'>>;

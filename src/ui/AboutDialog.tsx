@@ -32,8 +32,9 @@ export default function AboutDialog({ open, onClose }: { open: boolean; onClose:
           <h3 className="mb-1.5 font-semibold text-white">Live neighbourhood data</h3>
           <ul className="list-disc space-y-1 pl-5 text-slate-300">
             <li>BC Address Geocoder (Open Government Licence – BC)</li>
-            <li>City of Vancouver open data (Open Government Licence – Vancouver): 311, permits, rental standards, street work, floodplain, parks, libraries, community centres</li>
+            <li>City of Vancouver open data (Open Government Licence – Vancouver): 311, permits, rental standards, street work, floodplain, property tax report, parks, libraries, community centres</li>
             <li>BC schools and licensed group child care (Open Government Licence – BC)</li>
+            <li>Adapted from Canada Mortgage and Housing Corporation, Rental Market Survey, October 2026. This does not constitute an endorsement by Canada Mortgage and Housing Corporation of this product.</li>
             <li>DriveBC Open511 road events</li>
             <li>TransLink published schedule, refreshed weekly. Live predictions need an API key.</li>
           </ul>

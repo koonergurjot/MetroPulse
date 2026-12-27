@@ -4,19 +4,24 @@
  * Every item names the record behind it. Nothing here claims a unit is safe,
  * and a source that did not answer produces no item, not a reassuring one.
  */
-import type { BriefItem, CivicRecord, NearbyPlace, PulseResponse, TransitSnapshot } from './types.ts';
+import type { AreaRents, BriefItem, CivicRecord, NearbyPlace, PropertyFacts, PulseResponse, TransitSnapshot } from './types.ts';
 
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export interface BriefInputs {
   /** Result of looking this exact address up on the city's rental list. */
   building: { checked: boolean; record: CivicRecord | null };
+  property: PropertyFacts | null;
+  rents: AreaRents | null;
   permits: CivicRecord[] | null;
   roadEvents: CivicRecord[];
   floodplain: PulseResponse['floodplain'];
   transit: TransitSnapshot | null;
   nearby: NearbyPlace[];
 }
+
+/** Buildings older than this get a question about what has been renewed. */
+const OLDER_BUILDING_BEFORE = 1990;
 
 export function buildBrief(input: BriefInputs): BriefItem[] {
   const items: BriefItem[] = [];
@@ -39,6 +44,29 @@ export function buildBrief(input: BriefInputs): BriefItem[] {
         evidence: 'The list covers licensed rental buildings with 5 or more units. It does not cover condos, suites or unreported problems.',
       });
     }
+  }
+
+  const { property } = input;
+  if (property && property.yearBuiltFirst < OLDER_BUILDING_BEFORE) {
+    const several = property.yearBuiltFirst !== property.yearBuiltLast;
+    items.push({
+      id: 'older-building',
+      tone: 'ask',
+      title: 'Ask when the plumbing, wiring, heating and windows were last updated',
+      evidence:
+        `City property records show ${several ? `buildings here from ${property.yearBuiltFirst} to ${property.yearBuiltLast}` : `it was built in ${property.yearBuiltFirst}`}` +
+        `${property.improvedYear ? `, with a major improvement in ${property.improvedYear}` : ''}.`,
+    });
+  }
+
+  const priced = (input.rents?.units ?? []).filter((u) => u.rent && !u.rent.useWithCaution);
+  if (input.rents && priced.length > 0) {
+    items.push({
+      id: 'area-rent',
+      tone: 'check',
+      title: 'Compare the asking rent with the area average',
+      evidence: `${input.rents.zone}, ${input.rents.surveyDate}: ${priced.map((u) => `${u.type} $${u.rent!.value.toLocaleString('en-CA')}`).join(', ')}. Averages include long-term tenants, so new listings usually ask more.`,
+    });
   }
 
   const close = (input.permits ?? []).filter((p) => p.distanceM <= 200);

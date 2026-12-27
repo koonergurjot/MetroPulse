@@ -13,7 +13,7 @@ import { config } from '../config.ts';
 import { fetchJson, UpstreamError } from '../http.ts';
 import { haversineM } from '../geo.ts';
 import { cache } from '../cache.ts';
-import type { CivicRecord, LatLng, SourceMeta } from '../types.ts';
+import type { CivicRecord, LatLng, PropertyFacts, SourceMeta } from '../types.ts';
 
 export const VANCOUVER_META: SourceMeta = {
   id: 'vancouver.opendata',
@@ -293,6 +293,43 @@ export async function fetchRoadworks(centre: LatLng, radiusM: number, signal?: A
     });
   });
   return out.sort((a, b) => a.distanceM - b.distanceM);
+}
+
+/**
+ * Year built and zoning for this exact address, from the latest tax report.
+ * A strata building has one row per unit, all sharing the building's number.
+ */
+export async function fetchPropertyFacts(address: string, signal?: AbortSignal): Promise<PropertyFacts | null> {
+  const key = addressKey(address);
+  if (!key) return null;
+  const dataset = config.vancouver.datasets.propertyTax;
+  await assertDatasetComplete(dataset, signal);
+  // The longest word of the street name narrows the query; `addressKey` then decides.
+  const word = key.split(' ').slice(1).sort((a, b) => b.length - a.length)[0];
+  const url = new URL(`${config.vancouver.base}/catalog/datasets/${dataset}/records`);
+  url.searchParams.set('where', `to_civic_number = '${key.split(' ')[0]}' AND street_name LIKE '${word}'`);
+  url.searchParams.set('select', 'to_civic_number,street_name,year_built,big_improvement_year,zoning_district,zoning_classification,report_year');
+  url.searchParams.set('order_by', 'report_year DESC');
+  url.searchParams.set('limit', '100');
+  const body = await fetchJson<OdsResponse>(url.toString(), { signal, timeoutMs: 4_000 });
+  const rows = (requireCollection(body, 'results') as Array<Record<string, unknown>>).filter(
+    (r) => addressKey(`${pick(r, ['to_civic_number'])} ${pick(r, ['street_name'])}`) === key,
+  );
+  const reportYear = Math.max(...rows.map((r) => Number(r.report_year)));
+  const latest = rows.filter((r) => Number(r.report_year) === reportYear);
+  const years = (field: string): number[] => latest.map((r) => Number(r[field])).filter((y) => y > 1800);
+  const built = years('year_built');
+  if (built.length === 0) return null;
+  const yearBuiltLast = Math.max(...built);
+  const improved = Math.max(0, ...years('big_improvement_year'));
+  return {
+    yearBuiltFirst: Math.min(...built),
+    yearBuiltLast,
+    improvedYear: improved > yearBuiltLast ? improved : null,
+    zoning: pick(latest[0], ['zoning_district']),
+    zoningClass: pick(latest[0], ['zoning_classification']),
+    reportYear,
+  };
 }
 
 export interface Floodplain {

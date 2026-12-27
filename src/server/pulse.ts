@@ -16,6 +16,7 @@ import { addressQueryFromSlug, slugifyAddress } from './slug.ts';
 import { buildBrief } from './brief.ts';
 import { addressKey } from './address.ts';
 import { loadPlaces, PLACES_META, placesNear } from './places.ts';
+import { loadRents, RENTS_META, rentsAt } from './rents.ts';
 import { BURNABY_META, SURREY_META } from './sources/arcgis.ts';
 import { DRIVEBC_META, fetchRegionalRoadEvents, roadEventsNear } from './sources/drivebc.ts';
 import { GEOCODER_META, geocodeAddress, localityAt } from './sources/geocoder.ts';
@@ -26,6 +27,7 @@ import {
   fetchBuildingIssues,
   fetchBuildingPermits,
   fetchFloodplain,
+  fetchPropertyFacts,
   fetchRentalIssues,
   fetchRoadworks,
   fetchServiceRequests,
@@ -34,6 +36,7 @@ import {
 import type {
   CivicRecord,
   LatLng,
+  PropertyFacts,
   PulseResponse,
   ResolvedLocation,
   SourceMeta,
@@ -276,7 +279,7 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
 
   try {
     const [
-      tripUpdates, alerts, serviceRequests, permits, rentalIssues, regionalRoads, roadworks, floodplain, building, places,
+      tripUpdates, alerts, serviceRequests, permits, rentalIssues, regionalRoads, roadworks, floodplain, building, property, places, rentsFile,
     ] = await Promise.all([
       needsKey(TRANSLINK_META, 'Live predictions are not switched on; showing the published schedule.', () =>
         runSource(TRANSLINK_META, 'translink:trip-updates', POLICY.realtime, () => fetchTripUpdates(fanoutSignal)),
@@ -302,7 +305,18 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
               'Search a street address to check a specific building.',
             ),
           ),
+      buildingKey
+        ? vancouverOnly('van.property', 'Year built and zoning', `van:property:${buildingKey}`, () =>
+            fetchPropertyFacts(location.address!, fanoutSignal),
+          )
+        : Promise.resolve(
+            skippedSource<PropertyFacts | null>(
+              { ...VANCOUVER_META, id: 'van.property', label: 'Year built and zoning' },
+              'Search a street address to check a specific building.',
+            ),
+          ),
       runSource(PLACES_META, 'places', POLICY.geocode, loadPlaces),
+      runSource(RENTS_META, 'rents', POLICY.geocode, loadRents),
     ]);
 
     const usable = (r: SourceResult<unknown>): boolean => r.status === 'ok' || r.status === 'stale';
@@ -310,6 +324,8 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
       (a, b) => a.distanceM - b.distanceM,
     );
     const nearby = places.data ? placesNear(places.data, centre, Math.max(radiusM, 1_200)) : [];
+
+    const rents = rentsFile.data ? rentsAt(rentsFile.data, centre) : null;
 
     let transit: TransitSnapshot | null = null;
     let transitResult: SourceResult<unknown> = tripUpdates;
@@ -353,10 +369,12 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
       permits,
       rentalIssues,
       building,
+      property,
       regionalRoads,
       roadworks,
       floodplain,
       places,
+      rentsFile,
     ].map(({ data: _data, ...rest }) => rest);
 
     return {
@@ -371,9 +389,13 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
         roadEvents,
       },
       floodplain: floodplain.data,
+      property: property.data,
+      rents,
       nearby,
       brief: buildBrief({
         building: { checked: usable(building), record: building.data },
+        property: property.data,
+        rents,
         permits: permits.data,
         roadEvents,
         floodplain: floodplain.data,
