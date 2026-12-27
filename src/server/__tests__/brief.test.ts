@@ -7,7 +7,7 @@ const record = (over: Partial<CivicRecord> = {}): CivicRecord => ({
   id: 'r', kind: 'permit', title: 'New Building', detail: '1 Main St', date: '2026-10-01', distanceM: 90, lat: 49.28, lng: -123.1, ...over,
 });
 const inputs = (over: Partial<BriefInputs> = {}): BriefInputs => ({
-  building: { checked: false, record: null }, permits: null, roadEvents: [], floodplain: null, transit: null, nearby: [], ...over,
+  building: { checked: false, record: null }, property: null, rents: null, permits: null, roadEvents: [], floodplain: null, transit: null, nearby: [], ...over,
 });
 const ids = (over: Partial<BriefInputs>) => buildBrief(inputs(over)).map((i) => i.id);
 
@@ -38,6 +38,19 @@ describe('buildBrief', () => {
   it('only raises construction within 200 m', () => {
     expect(ids({ permits: [record({ distanceM: 201 })] })).toEqual([]);
     expect(ids({ permits: [record({ distanceM: 200 })] })).toEqual(['construction']);
+  });
+  it('asks about upgrades only in older buildings', () => {
+    const facts = { improvedYear: null, zoning: 'RM-4', zoningClass: null, reportYear: 2026 };
+    expect(ids({ property: { ...facts, yearBuiltFirst: 1959, yearBuiltLast: 1959 } })).toEqual(['older-building']);
+    expect(ids({ property: { ...facts, yearBuiltFirst: 1990, yearBuiltLast: 1990 } })).toEqual([]);
+  });
+  it('quotes only area rents that are reliable', () => {
+    const unit = (type: string, value: number | null, useWithCaution = false) => ({ type, rent: value === null ? null : { value, useWithCaution }, vacancy: null });
+    const rents = (units: ReturnType<typeof unit>[]) => ({ zone: 'Zone', surveyDate: 'October 2026', units });
+    const [item] = buildBrief(inputs({ rents: rents([unit('Studio', 1500, true), unit('1 bedroom', 1736), unit('2 bedroom', null)]) }));
+    expect(item.evidence).toContain('1 bedroom $1,736');
+    expect(item.evidence).not.toMatch(/Studio|2 bedroom/);
+    expect(ids({ rents: rents([unit('Studio', 1500, true)]) })).toEqual([]);
   });
   it('puts questions before reassurance', () => {
     const tones = buildBrief(inputs({

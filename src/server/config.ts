@@ -52,6 +52,7 @@ export const config = {
       rentalStandards: env('VANCOUVER_RENTAL_DATASET', 'rental-standards-current-issues'),
       parks: env('VANCOUVER_PARKS_DATASET', 'parks'),
       roadworks: env('VANCOUVER_ROADWORKS_DATASET', 'road-ahead-current-road-closures'),
+      propertyTax: env('VANCOUVER_PROPERTY_TAX_DATASET', 'property-tax-report'),
       floodplain: env('VANCOUVER_FLOODPLAIN_DATASET', 'designated-floodplain'),
     },
     attribution: 'Contains information licensed under the Open Government Licence – Vancouver',

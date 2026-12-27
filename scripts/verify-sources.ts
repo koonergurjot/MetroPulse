@@ -55,6 +55,11 @@ const checks: Check[] = [
     fields: ['project', 'location', 'comp_date', 'url_link', 'geo_point_2d'],
   },
   {
+    name: 'Vancouver property tax report',
+    url: odsUrl(config.vancouver.datasets.propertyTax),
+    fields: ['to_civic_number', 'street_name', 'year_built', 'big_improvement_year', 'zoning_district', 'zoning_classification', 'report_year'],
+  },
+  {
     name: 'Vancouver floodplain',
     url: odsUrl(config.vancouver.datasets.floodplain),
     fields: ['name', 'description', 'url', 'geom'],

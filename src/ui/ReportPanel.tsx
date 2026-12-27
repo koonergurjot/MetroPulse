@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeft, Bus, Check, CheckCircle2, Clock, Copy, MinusCircle, Share2, XCircle } from 'lucide-react';
 import { useState } from 'react';
+import { PropertySection, RentsSection } from './HomeFacts';
 import BriefSection, { NearbySection } from './BriefSection';
 import type { CivicRecord, PulseResponse, ScoreComponent, SourceResult, SourceStatus } from '../server/types';
 
@@ -131,12 +132,13 @@ export default function ReportPanel({
         </div>
         <ul className="space-y-2 text-[13px] leading-snug text-slate-300">
           <li>Open bylaw issues at that rental building</li>
+          <li>When it was built, and average rents in the area</li>
           <li>Major construction and street work close by</li>
           <li>Flood mapping, and how often transit really runs</li>
           <li>Schools, child care and parks within a walk</li>
         </ul>
         <p className="text-[12px] leading-snug text-slate-500">
-          Vancouver has the fullest reports. Elsewhere in Metro Vancouver you get transit, provincial road events, schools and child care.
+          Vancouver has the fullest reports. Elsewhere in Metro Vancouver you get average rents, transit, provincial road events, schools and child care.
         </p>
       </div>
     );
@@ -189,6 +191,8 @@ export default function ReportPanel({
       )}
 
       <BriefSection title={title} items={data.brief} shareUrl={shareUrl} />
+      <PropertySection property={data.property} />
+      <RentsSection rents={data.rents} attribution={src('cmhc.rents')?.meta.attribution} />
       <NearbySection places={data.nearby} inVancouver={data.location.locality === 'Vancouver'} />
 
       <section className="space-y-2" aria-label="Score breakdown">
