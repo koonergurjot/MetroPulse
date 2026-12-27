@@ -1,6 +1,9 @@
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as MLMap, MapGeoJSONFeature, MapMouseEvent } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre looks for its worker beside its own module, which no longer exists
+// once bundled. Without this the site answers with index.html and no map draws.
+import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import type { Feature, FeatureCollection, Point, Polygon } from 'geojson';
 import { compactMoney, type Bounds, type StopsResponse } from '../api';
@@ -8,6 +11,8 @@ import type { Listing } from '../server/listings/types';
 import type { PulseResponse } from '../server/types';
 import { PLANNED_LINES, PLANNED_STATIONS } from './plannedTransit';
 import { COLORS, mapStyle } from './style';
+
+maplibregl.setWorkerUrl(mapWorkerUrl);
 
 export interface LayerState {
   listings: boolean;

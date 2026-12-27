@@ -24,3 +24,5 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      # Without its worker the map silently draws nothing.
+      - run: ls dist/assets/maplibre-gl-worker-*.js
