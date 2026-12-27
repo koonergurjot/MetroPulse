@@ -12,8 +12,8 @@ import ReportPanel from './ui/ReportPanel';
 
 const REPORT_PREFIX = '/report/';
 
-const DEFAULT_FILTERS: ListingFilters = { kind: 'sale', types: ['condo', 'townhouse', 'house', 'duplex'], maxPrice: null, minBeds: 0, sort: 'deal' };
-const DEFAULT_LAYERS: LayerState = { listings: true, heat: true, transit: true, planned: true, civic: true, rings: true, buildings: true };
+const DEFAULT_FILTERS: ListingFilters = { kind: 'rent', types: ['condo', 'townhouse', 'house', 'duplex'], maxPrice: null, minBeds: 0, sort: 'deal' };
+const DEFAULT_LAYERS: LayerState = { listings: false, heat: false, transit: true, planned: true, civic: true, rings: true, buildings: true };
 
 type Tab = 'homes' | 'report';
 
@@ -35,7 +35,7 @@ export default function App() {
   const [stops, setStops] = useState<StopsResponse['stops']>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('homes');
+  const [tab, setTab] = useState<Tab>('report');
   const [report, setReport] = useState<PulseResponse | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -180,8 +180,8 @@ export default function App() {
 
         <nav className="shrink-0 border-y border-white/[0.06] px-4" aria-label="Panel view">
           <div className="flex gap-6" role="tablist">
-            {([['homes', 'Homes', ListFilter], ['report', 'Block report', Layers]] as const).map(([k, label, Icon]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSheetOpen(true); }} className={`relative inline-flex items-center gap-2 py-3 text-[13px] font-medium transition ${tab === k ? 'text-white' : 'text-slate-500 hover:text-slate-300'}`}>
+            {([['report', 'Address check', Layers], ['homes', 'Sample homes', ListFilter]] as const).map(([k, label, Icon]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSheetOpen(true); if (k === 'homes') setLayers((s) => ({ ...s, listings: true })); }} className={`relative inline-flex items-center gap-2 py-3 text-[13px] font-medium transition ${tab === k ? 'text-white' : 'text-slate-500 hover:text-slate-300'}`}>
                 <Icon className="h-4 w-4" aria-hidden /> {label}
                 {k === 'report' && report && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="report ready" />}
                 {tab === k && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-emerald-400" />}

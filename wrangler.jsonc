@@ -22,12 +22,8 @@
     "enabled": true
   },
 
-  "vars": {
-    // Workers have no filesystem, so the stop index must be an https URL in
-    // this environment. Upload the output of `npm run build:stops` and point
-    // this at it. The sample fixture path only works for local development.
-    "STOP_INDEX_PATH": ""
-  }
+  // The transit schedule and places data ship as static assets (public/data),
+  // refreshed weekly by .github/workflows/refresh-data.yml. No variable needed.
 
   // TRANSLINK_API_KEY and BC_GEOCODER_API_KEY are secrets, not vars:
   //   npx wrangler secret put TRANSLINK_API_KEY

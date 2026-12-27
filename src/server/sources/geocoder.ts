@@ -7,8 +7,9 @@
  * not be queried against Vancouver's 311 dataset.
  */
 import { config } from '../config.ts';
+import { haversineM } from '../geo.ts';
 import { fetchJson, UpstreamError } from '../http.ts';
-import type { ResolvedLocation, SourceMeta } from '../types.ts';
+import type { LatLng, ResolvedLocation, SourceMeta } from '../types.ts';
 
 export const GEOCODER_META: SourceMeta = {
   id: 'databc.geocoder',
@@ -62,4 +63,24 @@ export async function geocodeAddress(
     confidence: typeof feature?.properties?.score === 'number' ? feature.properties.score : null,
     source: 'geocoder',
   };
+}
+
+/** A pin further than this from any addressed site is not credited to that site's city. */
+const MAX_SITE_DISTANCE_M = 1_000;
+
+/** Municipality at a point, from the nearest addressed site. Null when there is none close by. */
+export async function localityAt(point: LatLng, signal?: AbortSignal): Promise<string | null> {
+  const url = new URL('/sites/nearest.json', config.geocoder.base);
+  url.searchParams.set('point', `${point.lng},${point.lat}`);
+  url.searchParams.set('outputSRS', '4326');
+  const headers: Record<string, string> = {};
+  if (config.geocoder.apiKey) headers.apikey = config.geocoder.apiKey;
+
+  const site = await fetchJson<{
+    geometry?: { coordinates?: [number, number] };
+    properties?: { localityName?: string };
+  }>(url.toString(), { headers, signal, timeoutMs: 3_000, retries: 1 });
+  const coords = site.geometry?.coordinates;
+  if (!coords || haversineM(point, { lng: coords[0], lat: coords[1] }) > MAX_SITE_DISTANCE_M) return null;
+  return site.properties?.localityName ?? null;
 }

@@ -48,6 +48,6 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`MetroPulse API on http://localhost:${PORT}/api/pulse`);
   if (!process.env.TRANSLINK_API_KEY) {
-    console.warn('TRANSLINK_API_KEY is unset — the transit card will report as unavailable.');
+    console.warn('TRANSLINK_API_KEY is unset — using the published schedule without live predictions.');
   }
 });

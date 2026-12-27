@@ -8,7 +8,7 @@
  */
 import { requireCollection } from './validation.ts';
 import { config } from '../config.ts';
-import { bboxAround, haversineM } from '../geo.ts';
+import { haversineM, METRO_VANCOUVER_BBOX } from '../geo.ts';
 import { fetchJson } from '../http.ts';
 import type { CivicRecord, LatLng, SourceMeta } from '../types.ts';
 
@@ -19,16 +19,18 @@ export const DRIVEBC_META: SourceMeta = {
   licence: config.drivebc.licence,
 };
 
+export interface Open511Event {
+  id?: string;
+  headline?: string;
+  description?: string;
+  event_type?: string;
+  severity?: string;
+  updated?: string;
+  geography?: { type?: string; coordinates?: unknown };
+}
+
 interface Open511Response {
-  events?: Array<{
-    id?: string;
-    headline?: string;
-    description?: string;
-    event_type?: string;
-    severity?: string;
-    updated?: string;
-    geography?: { type?: string; coordinates?: unknown };
-  }>;
+  events?: Open511Event[];
 }
 
 /** Open511 geographies are Point or LineString; take the first vertex either way. */
@@ -45,21 +47,28 @@ function firstVertex(geography: { type?: string; coordinates?: unknown } | undef
   return null;
 }
 
-export async function fetchRoadEvents(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
-  const box = bboxAround(centre, radiusM);
+/**
+ * Every active event in Metro Vancouver. Asked for region-wide on purpose:
+ * Open511 answers HTTP 500 for a small box with no events in it, which made
+ * quiet blocks look like an outage, and per-address queries hit its rate limit.
+ */
+export async function fetchRegionalRoadEvents(signal?: AbortSignal): Promise<Open511Event[]> {
+  const box = METRO_VANCOUVER_BBOX;
   const url = new URL('/events', config.drivebc.base);
   url.searchParams.set('bbox', [box.minLng, box.minLat, box.maxLng, box.maxLat].join(','));
   url.searchParams.set('status', 'ACTIVE');
+  url.searchParams.set('limit', '500');
   url.searchParams.set('format', 'json');
-
   const body = await fetchJson<Open511Response>(url.toString(), { signal, timeoutMs: 4_000 });
+  return requireCollection(body, 'events') as Open511Event[];
+}
 
+export function roadEventsNear(events: Open511Event[], centre: LatLng, radiusM: number): CivicRecord[] {
   const out: CivicRecord[] = [];
-  for (const event of requireCollection(body, 'events') as NonNullable<Open511Response['events']>) {
+  for (const event of events) {
     const point = firstVertex(event.geography);
     if (!point) continue;
     const distanceM = Math.round(haversineM(centre, point));
-    // The bbox is square; trim the corners so "within 800 m" means it.
     if (distanceM > radiusM) continue;
     out.push({
       id: event.id ?? `open511:${out.length}`,
@@ -74,4 +83,8 @@ export async function fetchRoadEvents(centre: LatLng, radiusM: number, signal?: 
     });
   }
   return out.sort((a, b) => a.distanceM - b.distanceM).slice(0, config.limits.maxRecordsPerSource);
+}
+
+export async function fetchRoadEvents(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
+  return roadEventsNear(await fetchRegionalRoadEvents(signal), centre, radiusM);
 }

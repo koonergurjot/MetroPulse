@@ -9,7 +9,8 @@
  * Reddit or a listing page is unfurled by a scraper that never runs the
  * React app.
  */
-import { handleHealthRequest, handlePulseRequest, pulseCacheControl } from './server/handler.ts';
+import { setAssetReader } from './server/assets.ts';
+import { guardRequest, handleHealthRequest, handlePulseRequest, pulseCacheControl } from './server/handler.ts';
 import { handleOgRequest } from './server/og.ts';
 import { handleArtRequest, handleListingsRequest, handleStopsRequest } from './server/mapHandlers.ts';
 import { isValidSlug } from './server/slug.ts';
@@ -80,9 +81,15 @@ async function rewriteReportShell(response: Response, request: Request, slug: st
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    setAssetReader(async (path) => {
+      const res = await env.ASSETS.fetch(new Request(new URL(path, url.origin)));
+      if (!res.ok) throw new Error(`asset ${path} responded ${res.status}`);
+      return await res.text();
+    });
     if (url.pathname === '/api/pulse') return handlePulseRequest(request);
     if (url.pathname === '/api/health') return handleHealthRequest(request);
-    if (url.pathname === '/api/og') return handleOgRequest(request);
+    // Each card runs a full report, so it shares the report rate limit.
+    if (url.pathname === '/api/og') return guardRequest(request) ?? handleOgRequest(request);
     if (url.pathname === '/api/listings') return handleListingsRequest(request);
     if (url.pathname === '/api/stops') return handleStopsRequest(request);
     if (url.pathname.startsWith('/api/art/')) return handleArtRequest(request);

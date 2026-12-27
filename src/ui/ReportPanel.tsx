@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeft, Bus, Check, CheckCircle2, Clock, Copy, MinusCircle, Share2, XCircle } from 'lucide-react';
 import { useState } from 'react';
+import BriefSection, { NearbySection } from './BriefSection';
 import type { CivicRecord, PulseResponse, ScoreComponent, SourceResult, SourceStatus } from '../server/types';
 
 type SourceCard = Omit<SourceResult<unknown>, 'data'>;
@@ -121,8 +122,22 @@ export default function ReportPanel({
   }
   if (!data) {
     return (
-      <div className="p-8 text-center text-[13px] leading-relaxed text-slate-400">
-        Search an address, open a listing’s block report, or switch on <span className="text-white">Drop pin</span> and click the map to investigate any block.
+      <div className="space-y-5 p-5">
+        <div>
+          <h2 className="text-[22px] font-semibold leading-tight text-white">Check the address before you sign the lease</h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-slate-300">
+            Enter an address to get the questions worth asking the landlord, each backed by a public record.
+          </p>
+        </div>
+        <ul className="space-y-2 text-[13px] leading-snug text-slate-300">
+          <li>Open bylaw issues at that rental building</li>
+          <li>Major construction and street work close by</li>
+          <li>Flood mapping, and how often transit really runs</li>
+          <li>Schools, child care and parks within a walk</li>
+        </ul>
+        <p className="text-[12px] leading-snug text-slate-500">
+          Vancouver has the fullest reports. Elsewhere in Metro Vancouver you get transit, provincial road events, schools and child care.
+        </p>
       </div>
     );
   }
@@ -146,11 +161,11 @@ export default function ReportPanel({
   return (
     <div className="rise space-y-4 p-4">
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-[13px] text-slate-400 hover:text-white">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> Back to homes
+        <ArrowLeft className="h-4 w-4" aria-hidden /> Sample homes
       </button>
 
       <div className="flex items-center gap-4 rounded-2xl border border-white/[0.07] bg-gradient-to-br from-emerald-400/[0.07] to-transparent p-4">
-        <ScoreRing score={data.score.value} />
+        {data.score.value !== null && <ScoreRing score={data.score.value} />}
         <div className="min-w-0">
           <p className="text-[11px] uppercase tracking-widest text-slate-500">Block report</p>
           <h2 className="mt-1 text-[16px] font-semibold leading-snug text-white">{title}</h2>
@@ -158,7 +173,7 @@ export default function ReportPanel({
             {data.location.locality ?? 'Municipality unknown'} · within {data.radiusM} m
             {data.location.confidence !== null && data.location.confidence < 70 && <span className="text-amber-300"> · low match confidence</span>}
           </p>
-          {data.score.value === null && <p className="mt-2 text-[12px] text-amber-300">Score withheld: not enough sources responded.</p>}
+          {data.score.value === null && <p className="mt-2 text-[12px] text-slate-400">No score here: too few of the scored sources cover this address.</p>}
         </div>
       </div>
 
@@ -173,6 +188,9 @@ export default function ReportPanel({
         </div>
       )}
 
+      <BriefSection title={title} items={data.brief} shareUrl={shareUrl} />
+      <NearbySection places={data.nearby} inVancouver={data.location.locality === 'Vancouver'} />
+
       <section className="space-y-2" aria-label="Score breakdown">
         <h3 className="text-[12px] font-semibold uppercase tracking-widest text-slate-500">Why this score</h3>
         {data.score.components.map((c) => <Component key={c.key} c={c} />)}
@@ -185,7 +203,10 @@ export default function ReportPanel({
           <div className="space-y-1.5">
             {data.transit.stops.slice(0, 5).map((s) => (
               <div key={s.stopId} className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-[12px]">
-                <span className="truncate text-slate-200">{s.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-slate-200">{s.name}</span>
+                  {s.routes && s.routes.length > 0 && <span className="block truncate text-slate-500">{s.routes.join(', ')} · {s.weekdayTrips} weekday departures</span>}
+                </span>
                 <span className="tnum ml-3 shrink-0 text-slate-500">{s.distanceM} m</span>
               </div>
             ))}
@@ -198,10 +219,10 @@ export default function ReportPanel({
 
       <section className="space-y-2" aria-label="What is happening nearby">
         <h3 className="text-[12px] font-semibold uppercase tracking-widest text-slate-500">What’s happening nearby</h3>
-        <Civic label="Building permits" dot="#a78bfa" records={data.civic.permits} source={civicSrc('permits')} />
-        <Civic label="311 service requests" dot="#fb923c" records={data.civic.serviceRequests} source={civicSrc('311')} />
+        <Civic label="Major building permits, last year" dot="#a78bfa" records={data.civic.permits} source={civicSrc('permits')} />
+        <Civic label="Open 311 requests, last 6 months" dot="#fb923c" records={data.civic.serviceRequests} source={civicSrc('311')} />
         <Civic label="Rental standards" dot="#f472b6" records={data.civic.rentalIssues} source={civicSrc('rental')} />
-        <Civic label="Road events (DriveBC)" dot="#f87171" records={data.civic.roadEvents} source={src('drivebc.open511')} />
+        <Civic label="Road and street work" dot="#f87171" records={data.civic.roadEvents} source={[src('van.roadworks'), src('drivebc.open511')].find((x) => x?.status === 'ok' || x?.status === 'stale') ?? src('drivebc.open511')} />
         <p className="text-[11px] leading-snug text-slate-500">A permit is a clue to investigate, not proof of active construction. Nearby rental issues don’t establish a violation at a specific building.</p>
       </section>
 

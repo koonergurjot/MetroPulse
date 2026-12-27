@@ -7,10 +7,12 @@
  * worth of records. New Westminster and Richmond run the same platform, so
  * this adapter is reused for them by swapping the base URL.
  */
+import { addressKey } from '../address.ts';
 import { requireCollection } from './validation.ts';
 import { config } from '../config.ts';
-import { fetchJson } from '../http.ts';
+import { fetchJson, UpstreamError } from '../http.ts';
 import { haversineM } from '../geo.ts';
+import { cache } from '../cache.ts';
 import type { CivicRecord, LatLng, SourceMeta } from '../types.ts';
 
 export const VANCOUVER_META: SourceMeta = {
@@ -127,12 +129,47 @@ function toRecords(
   return out.sort((a, b) => a.distanceM - b.distanceM);
 }
 
-/** Open 311 cases near a point, newest first. */
+/** `YYYY-MM-DD`, `days` before today. */
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+/** How far back "open" 311 cases and "recent" permits reach. The UI states both windows. */
+export const REQUEST_WINDOW_DAYS = 180;
+export const PERMIT_WINDOW_DAYS = 365;
+
+/**
+ * Fails when the city is part-way through republishing a dataset.
+ *
+ * During a refresh the portal answers normally but over a fraction of the rows
+ * (seen live: 229,794 of 1,357,777), which would read as "nothing happening
+ * here". The catalogue still advertises the full count, so compare the two.
+ */
+export async function assertDatasetComplete(dataset: string, signal?: AbortSignal): Promise<void> {
+  const { value: complete } = await cache.resolve(`ods-complete:${dataset}`, { ttlMs: 10 * 60_000, staleMs: 0 }, async () => {
+    const url = `${config.vancouver.base}/catalog/datasets/${encodeURIComponent(dataset)}`;
+    const policy = { signal, timeoutMs: 4_000 };
+    const [meta, live] = await Promise.all([
+      fetchJson<{ metas?: { default?: { records_count?: number } } }>(url, policy),
+      fetchJson<OdsResponse>(`${url}/records?limit=1`, policy),
+    ]);
+    const expected = meta.metas?.default?.records_count;
+    if (typeof expected !== 'number' || typeof live.total_count !== 'number') {
+      throw new UpstreamError('unexpected response shape', 200, false);
+    }
+    return live.total_count >= expected * 0.95;
+  });
+  if (!complete) throw new UpstreamError('dataset is being refreshed', null, false);
+}
+
+/** 311 cases still open near a point, newest first. */
 export async function fetchServiceRequests(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
+  const dataset = config.vancouver.datasets.serviceRequests;
+  await assertDatasetComplete(dataset, signal);
   const raw = await queryOds({
-    dataset: config.vancouver.datasets.serviceRequests,
+    dataset,
     centre,
     radiusM,
+    where: `status = 'Open' AND service_request_open_timestamp >= date'${daysAgo(REQUEST_WINDOW_DAYS)}'`,
+    limit: 100,
     orderBy: 'service_request_open_timestamp DESC',
     signal,
   });
@@ -141,18 +178,27 @@ export async function fetchServiceRequests(centre: LatLng, radiusM: number, sign
     centre,
     '311',
     ['service_request_type', 'servicerequesttype', 'type'],
-    ['status', 'department', 'channel'],
+    ['address', 'department'],
     ['service_request_open_timestamp', 'opendate', 'date'],
     ['service_request_id', 'id'],
   );
 }
 
-/** Issued building permits — the "is a tower going up next door" signal. */
+/**
+ * Major building permits issued in the last year: new buildings, demolitions
+ * and projects of $1M or more. Small interior renovations are left out, since
+ * downtown they outnumber everything a neighbour would actually notice.
+ */
 export async function fetchBuildingPermits(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
+  await assertDatasetComplete(config.vancouver.datasets.buildingPermits, signal);
   const raw = await queryOds({
     dataset: config.vancouver.datasets.buildingPermits,
     centre,
     radiusM,
+    where:
+      `issuedate >= date'${daysAgo(PERMIT_WINDOW_DAYS)}' AND ` +
+      `(typeofwork = 'New Building' OR typeofwork = 'Demolition / Deconstruction' OR projectvalue >= 1000000)`,
+    limit: 100,
     orderBy: 'issuedate DESC',
     signal,
   });
@@ -161,7 +207,7 @@ export async function fetchBuildingPermits(centre: LatLng, radiusM: number, sign
     centre,
     'permit',
     ['typeofwork', 'projectvalue', 'permitnumber'],
-    ['specificusecategory', 'propertyuse', 'address'],
+    ['address', 'specificusecategory', 'propertyuse'],
     ['issuedate', 'permitelapseddays'],
     ['permitnumber', 'id'],
   );
@@ -173,19 +219,105 @@ export async function fetchBuildingPermits(centre: LatLng, radiusM: number, sign
  * signal a listing will never tell a renter.
  */
 export async function fetchRentalIssues(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
+  await assertDatasetComplete(config.vancouver.datasets.rentalStandards, signal);
   const raw = await queryOds({
     dataset: config.vancouver.datasets.rentalStandards,
     centre,
     radiusM,
+    limit: 100,
     signal,
   });
-  return toRecords(
-    raw,
-    centre,
-    'rental-issue',
-    ['streetnumber', 'street', 'businessoperator'],
-    ['totaloutstanding', 'totalunits'],
-    ['lastinspectiondate'],
-    ['folderid', 'id'],
-  );
+  return raw
+    .flatMap((record) => {
+      const point = extractPoint(record);
+      return point ? [rentalRecord(record, centre, point)] : [];
+    })
+    .sort((a, b) => a.distanceM - b.distanceM);
+}
+
+function rentalRecord(record: Record<string, unknown>, centre: LatLng, point: LatLng): CivicRecord {
+  const address = [pick(record, ['streetnumber']), pick(record, ['street'])].filter(Boolean).join(' ');
+  const issues = Number(record.totaloutstanding) || 0;
+  const units = Number(record.totalunits) || 0;
+  return {
+    id: `rental:${address}`,
+    kind: 'rental-issue',
+    title: address || 'Rental building',
+    detail: `${issues} outstanding ${issues === 1 ? 'issue' : 'issues'}${units ? ` · ${units} units` : ''}`,
+    date: null,
+    distanceM: Math.round(haversineM(centre, point)),
+    lat: point.lat,
+    lng: point.lng,
+    url: safeUrl(record.detailurl),
+  };
+}
+
+/**
+ * The listed building at this exact address, or null when it is not listed.
+ * Looked up by street number, not radius: some listed buildings have no
+ * coordinates, and a radius search would wrongly report them as clear.
+ */
+export async function fetchBuildingIssues(address: string, centre: LatLng, signal?: AbortSignal): Promise<CivicRecord | null> {
+  const key = addressKey(address);
+  if (!key) return null;
+  await assertDatasetComplete(config.vancouver.datasets.rentalStandards, signal);
+  const url = new URL(`${config.vancouver.base}/catalog/datasets/${config.vancouver.datasets.rentalStandards}/records`);
+  url.searchParams.set('where', `streetnumber = '${key.split(' ')[0]}'`);
+  url.searchParams.set('limit', '100');
+  const body = await fetchJson<OdsResponse>(url.toString(), { signal, timeoutMs: 4_000 });
+  const records = requireCollection(body, 'results') as Array<Record<string, unknown>>;
+  return records.map((r) => rentalRecord(r, centre, extractPoint(r) ?? centre)).find((r) => addressKey(r.title) === key) ?? null;
+}
+
+/** City road closures and street work under way now. */
+export async function fetchRoadworks(centre: LatLng, radiusM: number, signal?: AbortSignal): Promise<CivicRecord[]> {
+  const today = daysAgo(0);
+  const raw = await queryOds({ dataset: config.vancouver.datasets.roadworks, centre, radiusM, limit: 100, signal });
+  const out: CivicRecord[] = [];
+  raw.forEach((record, i) => {
+    const point = extractPoint({ geo_point_2d: record.geo_point_2d });
+    if (!point) return;
+    const until = pick(record, ['comp_date']);
+    // The city leaves finished projects in the feed; their completion date has passed.
+    if (until && until < today) return;
+    out.push({
+      id: pick(record, ['url_link']) ?? `roadworks:${i}`,
+      kind: 'city-construction',
+      title: pick(record, ['project', 'location']) ?? 'City street work',
+      detail: until ? `Expected to finish ${until}` : null,
+      date: null,
+      distanceM: Math.round(haversineM(centre, point)),
+      lat: point.lat,
+      lng: point.lng,
+      url: safeUrl(record.url_link),
+    });
+  });
+  return out.sort((a, b) => a.distanceM - b.distanceM);
+}
+
+export interface Floodplain {
+  name: string;
+  description: string | null;
+  url: string | null;
+}
+
+/** The designated floodplain polygon containing this point, if any. */
+export async function fetchFloodplain(centre: LatLng, signal?: AbortSignal): Promise<Floodplain | null> {
+  const url = new URL(`${config.vancouver.base}/catalog/datasets/${config.vancouver.datasets.floodplain}/records`);
+  url.searchParams.set('where', `intersects(geom, geom'POINT(${centre.lng} ${centre.lat})')`);
+  url.searchParams.set('select', 'name,description,url');
+  url.searchParams.set('limit', '1');
+  const body = await fetchJson<OdsResponse>(url.toString(), { signal, timeoutMs: 4_000 });
+  const [hit] = requireCollection(body, 'results') as Array<Record<string, unknown>>;
+  if (!hit) return null;
+  return {
+    name: pick(hit, ['name']) ?? 'Designated floodplain',
+    description: pick(hit, ['description']),
+    url: safeUrl(hit.url) ?? null,
+  };
+}
+
+/** Upstream links are rendered as anchors, so only http(s) gets through. */
+function safeUrl(value: unknown): string | undefined {
+  return typeof value === 'string' && /^https?:\/\//i.test(value) ? value : undefined;
 }
