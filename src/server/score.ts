@@ -53,6 +53,19 @@ function transitAccess(transit: TransitSnapshot | null): ScoreComponent {
   if (stops.length === 0) {
     return { ...base, score: 0, available: true, reason: 'No transit stops within the search radius.' };
   }
+  // With a schedule: half how close, half how often the busiest stop in a
+  // five-minute walk is served. 150 weekday trips is roughly every 8 minutes.
+  const scheduled = stops.filter((s) => s.weekdayTrips !== undefined && s.distanceM <= 400);
+  if (scheduled.length > 0) {
+    const busiest = scheduled.reduce((a, b) => (b.weekdayTrips! > a.weekdayTrips! ? b : a));
+    const score = Math.round(0.5 * ramp(stops[0].distanceM, 150, 900) + 0.5 * ramp(busiest.weekdayTrips!, 150, 10));
+    return {
+      ...base,
+      score,
+      available: true,
+      reason: `Closest stop is about ${stops[0].distanceM} m away; ${busiest.name} has ${busiest.weekdayTrips} scheduled weekday departures.`,
+    };
+  }
   // Walking distance to the closest stop dominates; a second stop is a bonus.
   const nearest = stops[0].distanceM;
   const proximity = ramp(nearest, 150, 900);
@@ -72,8 +85,9 @@ function quietness(serviceRequests: CivicRecord[], roadEvents: CivicRecord[], av
     return { ...base, score: 0, available: false, reason: 'Service-request or road-event data unavailable; disruption cannot be assessed.' };
   }
   const closures = roadEvents.filter((e) => e.kind.includes('construction') || e.kind.includes('closure'));
-  const signals = serviceRequests.length + closures.length * 2;
-  const score = Math.round(ramp(signals, 0, 25));
+  const signals = serviceRequests.length + closures.length * 5;
+  // Set against live counts: downtown runs near 110 open cases in 800 m.
+  const score = Math.round(ramp(signals, 0, 120));
   return {
     ...base,
     score,
@@ -81,7 +95,7 @@ function quietness(serviceRequests: CivicRecord[], roadEvents: CivicRecord[], av
     reason:
       signals === 0
         ? 'No service requests or road closures in the returned records.'
-        : `${serviceRequests.length} service ${plural(serviceRequests.length, 'request', 'requests')} and ${closures.length} road ${plural(closures.length, 'closure', 'closures')} nearby.`,
+        : `${serviceRequests.length} open service ${plural(serviceRequests.length, 'request', 'requests')} and ${closures.length} road ${plural(closures.length, 'closure', 'closures')} nearby.`,
   };
 }
 
@@ -92,15 +106,16 @@ function constructionPressure(permits: CivicRecord[], available: boolean): Score
   }
   // Permits within 200 m are the ones you hear; weight them heavily.
   const closeRange = permits.filter((p) => p.distanceM <= 200).length;
-  const score = Math.round(ramp(closeRange * 3 + permits.length, 0, 30));
+  // Set against 14 sampled Vancouver blocks: 14-59 major permits in 800 m, 0-7 in 200 m.
+  const score = Math.round(ramp(closeRange * 5 + permits.length, 0, 90));
   return {
     ...base,
     score,
     available: true,
     reason:
       permits.length === 0
-        ? 'No building permits in the returned records.'
-        : `${permits.length} ${plural(permits.length, 'permit', 'permits')} nearby, ${closeRange} of them within 200 m.`,
+        ? 'No major building permits issued nearby in the last year.'
+        : `${permits.length} major building ${plural(permits.length, 'permit', 'permits')} issued nearby in the last year, ${closeRange} within 200 m.`,
   };
 }
 
@@ -109,7 +124,7 @@ function buildingCare(rentalIssues: CivicRecord[], available: boolean): ScoreCom
   if (!available) {
     return { ...base, score: 0, available: false, reason: 'Rental standards data is only published by some municipalities.' };
   }
-  const score = Math.round(ramp(rentalIssues.length, 0, 8));
+  const score = Math.round(ramp(rentalIssues.length, 0, 30));
   return {
     ...base,
     score,

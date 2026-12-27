@@ -13,15 +13,21 @@ import { isValidLatLng, METRO_VANCOUVER_BBOX, withinBBox } from './geo.ts';
 import { loadStopIndex } from './gtfs/stopProvider.ts';
 import { computePulseScore } from './score.ts';
 import { addressQueryFromSlug, slugifyAddress } from './slug.ts';
-import { BURNABY_META, fetchBurnabyBuildingPermits, fetchSurreyBuildingPermits, SURREY_META } from './sources/arcgis.ts';
-import { DRIVEBC_META, fetchRoadEvents } from './sources/drivebc.ts';
-import { GEOCODER_META, geocodeAddress } from './sources/geocoder.ts';
+import { buildBrief } from './brief.ts';
+import { addressKey } from './address.ts';
+import { loadPlaces, PLACES_META, placesNear } from './places.ts';
+import { BURNABY_META, SURREY_META } from './sources/arcgis.ts';
+import { DRIVEBC_META, fetchRegionalRoadEvents, roadEventsNear } from './sources/drivebc.ts';
+import { GEOCODER_META, geocodeAddress, localityAt } from './sources/geocoder.ts';
 import { runSource, skippedSource, toPublicMessage } from './sources/base.ts';
 import { fetchAlerts, fetchTripUpdates, summariseNearby, TRANSLINK_META } from './sources/translink.ts';
 import type { RtFeed } from './gtfs/realtime.ts';
 import {
+  fetchBuildingIssues,
   fetchBuildingPermits,
+  fetchFloodplain,
   fetchRentalIssues,
+  fetchRoadworks,
   fetchServiceRequests,
   VANCOUVER_META,
 } from './sources/vancouver.ts';
@@ -125,17 +131,15 @@ const LOCALITY_REGISTRY: LocalityEntry[] = [
     cityLabel: 'Surrey',
     base: SURREY_META,
     cachePrefix: 'surrey',
-    categories: {
-      permits: fetchSurreyBuildingPermits,
-    },
+    // Surrey publishes issued permits without coordinates, so they cannot be placed near an address yet.
+    categories: {},
   },
   {
     cityLabel: 'Burnaby',
     base: BURNABY_META,
     cachePrefix: 'burnaby',
-    categories: {
-      permits: fetchBurnabyBuildingPermits,
-    },
+    // Burnaby has no permit layer in its open-data services.
+    categories: {},
   },
 ];
 
@@ -170,7 +174,7 @@ export function categoryResult(
   const loader = entry?.categories[category];
   if (!loader) {
     const reason = entry
-      ? `${entry.cityLabel} does not publish ${CATEGORY_LABEL[category]} through this adapter yet.`
+      ? `${entry.cityLabel} does not publish mapped ${CATEGORY_LABEL[category]}.`
       : locality
         ? `Not yet wired up for ${locality}.`
         : 'Municipality unknown for this location; only coordinates were provided.';
@@ -188,10 +192,18 @@ async function resolveLocation(query: PulseQuery, signal?: AbortSignal): Promise
       throw new BadRequestError('MetroPulse only covers Metro Vancouver right now.');
     }
     const hinted = query.locality ? findLocalityEntry(query.locality) : undefined;
+    // Without a hint, ask the geocoder which city the pin is in. Failing that
+    // is not fatal: the report still runs, with city datasets skipped.
+    const locality =
+      hinted?.cityLabel ??
+      (await cache
+        .resolve(`locality:${point.lat.toFixed(4)},${point.lng.toFixed(4)}`, POLICY.geocode, () => localityAt(point, signal))
+        .then((hit) => hit.value)
+        .catch(() => null));
     return {
       ...point,
       address: null,
-      locality: hinted ? hinted.cityLabel : null,
+      locality,
       confidence: null,
       source: 'coordinates',
       slug: null,
@@ -247,22 +259,57 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
     ? ((AbortSignal as { any?: (s: AbortSignal[]) => AbortSignal }).any?.([budget.signal, signal]) ?? budget.signal)
     : budget.signal;
 
-  // Locality is null when the caller supplied raw coordinates, so it never
-  // matches a registry entry — we genuinely don't know which municipality's
-  // portal to query. `categoryResult` reports that as a clear skip reason.
+  // Null when the municipality could not be determined; `categoryResult`
+  // reports that as a clear skip reason.
   const localityEntry = findLocalityEntry(location.locality);
+  const inVancouver = localityEntry?.cachePrefix === 'van';
+  const vancouverOnly = <T>(id: string, label: string, cacheKey: string, load: () => Promise<T>): Promise<SourceResult<T>> => {
+    const meta = { ...VANCOUVER_META, id, label };
+    return inVancouver
+      ? runSource(meta, cacheKey, POLICY.civic, load)
+      : Promise.resolve(skippedSource<T>(meta, 'Only published for the City of Vancouver.'));
+  };
+  const needsKey = <T>(meta: SourceMeta, reason: string, run: () => Promise<SourceResult<T>>): Promise<SourceResult<T>> =>
+    config.translink.apiKey ? run() : Promise.resolve(skippedSource<T>(meta, reason));
+  const alertsMeta = { ...TRANSLINK_META, id: 'translink.alerts', label: 'TransLink service alerts' };
+  const buildingKey = location.address ? addressKey(location.address) : null;
 
   try {
-    const [tripUpdates, alerts, serviceRequests, permits, rentalIssues, roadEvents] = await Promise.all([
-      runSource(TRANSLINK_META, 'translink:trip-updates', POLICY.realtime, () => fetchTripUpdates(fanoutSignal)),
-      runSource({ ...TRANSLINK_META, id: 'translink.alerts', label: 'TransLink service alerts' }, 'translink:alerts', POLICY.alerts, () =>
-        fetchAlerts(fanoutSignal),
+    const [
+      tripUpdates, alerts, serviceRequests, permits, rentalIssues, regionalRoads, roadworks, floodplain, building, places,
+    ] = await Promise.all([
+      needsKey(TRANSLINK_META, 'Live predictions are not switched on; showing the published schedule.', () =>
+        runSource(TRANSLINK_META, 'translink:trip-updates', POLICY.realtime, () => fetchTripUpdates(fanoutSignal)),
+      ),
+      needsKey(alertsMeta, 'Live alerts are not switched on.', () =>
+        runSource(alertsMeta, 'translink:alerts', POLICY.alerts, () => fetchAlerts(fanoutSignal)),
       ),
       categoryResult(localityEntry, 'serviceRequests', centre, radiusM, key, location.locality, fanoutSignal),
       categoryResult(localityEntry, 'permits', centre, radiusM, key, location.locality, fanoutSignal),
       categoryResult(localityEntry, 'rentalIssues', centre, radiusM, key, location.locality, fanoutSignal),
-      runSource(DRIVEBC_META, `drivebc:${key}`, POLICY.roads, () => fetchRoadEvents(centre, radiusM, fanoutSignal)),
+      runSource(DRIVEBC_META, 'drivebc:region', POLICY.roads, () => fetchRegionalRoadEvents(fanoutSignal)),
+      vancouverOnly('van.roadworks', 'Vancouver street work', `van:roadworks:${key}`, () => fetchRoadworks(centre, radiusM, fanoutSignal)),
+      vancouverOnly('van.floodplain', 'Vancouver designated floodplain', `van:flood:${centre.lat.toFixed(5)},${centre.lng.toFixed(5)}`, () =>
+        fetchFloodplain(centre, fanoutSignal),
+      ),
+      buildingKey
+        ? vancouverOnly('van.building', 'Rental standards for this address', `van:building:${buildingKey}`, () =>
+            fetchBuildingIssues(location.address!, centre, fanoutSignal),
+          )
+        : Promise.resolve(
+            skippedSource<CivicRecord | null>(
+              { ...VANCOUVER_META, id: 'van.building', label: 'Rental standards for this address' },
+              'Search a street address to check a specific building.',
+            ),
+          ),
+      runSource(PLACES_META, 'places', POLICY.geocode, loadPlaces),
     ]);
+
+    const usable = (r: SourceResult<unknown>): boolean => r.status === 'ok' || r.status === 'stale';
+    const roadEvents = [...roadEventsNear(regionalRoads.data ?? [], centre, radiusM), ...(roadworks.data ?? [])].sort(
+      (a, b) => a.distanceM - b.distanceM,
+    );
+    const nearby = places.data ? placesNear(places.data, centre, Math.max(radiusM, 1_200)) : [];
 
     let transit: TransitSnapshot | null = null;
     let transitResult: SourceResult<unknown> = tripUpdates;
@@ -288,12 +335,13 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
       serviceRequests: serviceRequests.data ?? [],
       permits: permits.data ?? [],
       rentalIssues: rentalIssues.data ?? [],
-      roadEvents: roadEvents.data ?? [],
+      roadEvents,
       availability: {
-        roads: roadEvents.status === 'ok' || roadEvents.status === 'stale',
-        civic: serviceRequests.status === 'ok' || serviceRequests.status === 'stale',
-        permits: permits.status === 'ok' || permits.status === 'stale',
-        rental: rentalIssues.status === 'ok' || rentalIssues.status === 'stale',
+        // In Vancouver the city feed covers local streets; elsewhere DriveBC is the only road source.
+        roads: usable(inVancouver ? roadworks : regionalRoads),
+        civic: usable(serviceRequests),
+        permits: usable(permits),
+        rental: usable(rentalIssues),
       },
     });
 
@@ -304,7 +352,11 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
       serviceRequests,
       permits,
       rentalIssues,
-      roadEvents,
+      building,
+      regionalRoads,
+      roadworks,
+      floodplain,
+      places,
     ].map(({ data: _data, ...rest }) => rest);
 
     return {
@@ -316,8 +368,18 @@ export async function buildPulse(query: PulseQuery, signal?: AbortSignal): Promi
         serviceRequests: serviceRequests.data ?? [],
         permits: permits.data ?? [],
         rentalIssues: rentalIssues.data ?? [],
-        roadEvents: roadEvents.data ?? [],
+        roadEvents,
       },
+      floodplain: floodplain.data,
+      nearby,
+      brief: buildBrief({
+        building: { checked: usable(building), record: building.data },
+        permits: permits.data,
+        roadEvents,
+        floodplain: floodplain.data,
+        transit,
+        nearby,
+      }),
       sources,
       generatedAt: new Date().toISOString(),
       tookMs: Date.now() - startedAt,

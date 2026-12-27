@@ -66,7 +66,7 @@ export function LayerMenu({ layers, onToggle }: { layers: LayerState; onToggle: 
   );
 }
 
-const EXAMPLES = ['800 Robson St, Vancouver', '4949 Canada Way, Burnaby', '10153 King George Blvd, Surrey'];
+const EXAMPLES = ['555 W Hastings St, Vancouver', '4949 Canada Way, Burnaby', '10153 King George Blvd, Surrey'];
 
 export function SearchBox({ busy, onSearch }: { busy: boolean; onSearch: (address: string) => void }) {
   const [value, setValue] = useState('');
@@ -83,7 +83,7 @@ export function SearchBox({ busy, onSearch }: { busy: boolean; onSearch: (addres
           id="mp-search"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Search an address for a block report…"
+          placeholder="Address you are thinking of renting"
           autoComplete="street-address"
           className="h-12 w-full rounded-xl border border-white/10 bg-black/30 pl-11 pr-24 text-[14px] text-white placeholder:text-slate-500 focus:border-emerald-400/60 focus:outline-none"
         />

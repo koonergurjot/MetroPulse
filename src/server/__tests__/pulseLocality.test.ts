@@ -47,7 +47,7 @@ describe('categoryResult', () => {
     const result = await categoryResult(fakeEntry, 'rentalIssues', centre, 500, 'k1', 'Testville');
     expect(result.status).toBe('skipped');
     expect(result.data).toBeNull();
-    expect(result.error).toBe('Testville does not publish rental standards through this adapter yet.');
+    expect(result.error).toBe('Testville does not publish mapped rental standards.');
   });
 
   it('produces a skipped result naming the municipality when no adapter entry exists at all', async () => {

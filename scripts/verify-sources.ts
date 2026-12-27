@@ -1,5 +1,5 @@
 /**
- * Reachability check for every upstream this service depends on.
+ * Reachability and field check for every upstream this service depends on.
  *
  * Endpoint paths and dataset ids in `config.ts` come from each portal's
  * documentation. Portals move things. Run this from a machine with open
@@ -13,33 +13,13 @@ interface Check {
   /** Some feeds are protobuf; a JSON parse would fail on a healthy response. */
   binary?: boolean;
   requires?: string | null;
+  /** Fields the adapter reads. Missing ones mean the portal changed its schema. */
+  fields?: string[];
 }
-
-const centre = { lat: 49.2827, lng: -123.1207 };
-const radius = 500;
 
 const odsUrl = (dataset: string): string => {
   const url = new URL(`${config.vancouver.base}/catalog/datasets/${dataset}/records`);
-  url.searchParams.set('where', `distance(geom, geom'POINT(${centre.lng} ${centre.lat})', ${radius}m)`);
   url.searchParams.set('limit', '1');
-  return url.toString();
-};
-
-const arcgisUrl = (base: string, layer: string): string => {
-  const dLat = radius / 111_320;
-  const dLng = dLat / Math.max(Math.cos((centre.lat * Math.PI) / 180), 1e-6);
-  const url = new URL(`${base}/${layer}/query`);
-  url.searchParams.set(
-    'geometry',
-    [centre.lng - dLng, centre.lat - dLat, centre.lng + dLng, centre.lat + dLat].join(','),
-  );
-  url.searchParams.set('geometryType', 'esriGeometryEnvelope');
-  url.searchParams.set('inSR', '4326');
-  url.searchParams.set('spatialRel', 'esriSpatialRelIntersects');
-  url.searchParams.set('outFields', '*');
-  url.searchParams.set('where', '1=1');
-  url.searchParams.set('resultRecordCount', '1');
-  url.searchParams.set('f', 'geojson');
   return url.toString();
 };
 
@@ -54,14 +34,34 @@ const checks: Check[] = [
     name: 'BC Address Geocoder',
     url: `${config.geocoder.base}/addresses.json?addressString=555%20W%20Hastings%20St%20Vancouver%20BC&maxResults=1&outputSRS=4326`,
   },
-  { name: 'Vancouver 311', url: odsUrl(config.vancouver.datasets.serviceRequests) },
-  { name: 'Vancouver building permits', url: odsUrl(config.vancouver.datasets.buildingPermits) },
-  { name: 'Vancouver rental standards', url: odsUrl(config.vancouver.datasets.rentalStandards) },
-  { name: 'Surrey building permits', url: arcgisUrl(config.surrey.base, config.surrey.layers.buildingPermits) },
-  { name: 'Burnaby building permits', url: arcgisUrl(config.burnaby.base, config.burnaby.layers.buildingPermits) },
+  {
+    name: 'Vancouver 311',
+    url: odsUrl(config.vancouver.datasets.serviceRequests),
+    fields: ['service_request_type', 'status', 'service_request_open_timestamp', 'address', 'geom'],
+  },
+  {
+    name: 'Vancouver building permits',
+    url: odsUrl(config.vancouver.datasets.buildingPermits),
+    fields: ['permitnumber', 'issuedate', 'projectvalue', 'typeofwork', 'address', 'geom'],
+  },
+  {
+    name: 'Vancouver rental standards',
+    url: odsUrl(config.vancouver.datasets.rentalStandards),
+    fields: ['streetnumber', 'street', 'totaloutstanding', 'totalunits', 'detailurl', 'geo_point_2d'],
+  },
+  {
+    name: 'Vancouver street work',
+    url: odsUrl(config.vancouver.datasets.roadworks),
+    fields: ['project', 'location', 'comp_date', 'url_link', 'geo_point_2d'],
+  },
+  {
+    name: 'Vancouver floodplain',
+    url: odsUrl(config.vancouver.datasets.floodplain),
+    fields: ['name', 'description', 'url', 'geom'],
+  },
   {
     name: 'DriveBC Open511',
-    url: `${config.drivebc.base}/events?bbox=-123.2,49.2,-123.0,49.35&status=ACTIVE&format=json`,
+    url: `${config.drivebc.base}/events?bbox=-123.6,48.9,-121.9,49.6&status=ACTIVE&format=json`,
   },
   {
     name: 'TransLink trip updates',
@@ -87,7 +87,8 @@ for (const check of checks) {
   const startedAt = Date.now();
   try {
     const res = await fetch(check.url, { signal: AbortSignal.timeout(12_000) });
-    const bytes = (await res.arrayBuffer()).byteLength;
+    const body = await res.arrayBuffer();
+    const bytes = body.byteLength;
     const ms = Date.now() - startedAt;
     if (!res.ok) {
       failures++;
@@ -95,6 +96,15 @@ for (const check of checks) {
     } else if (bytes === 0) {
       failures++;
       console.log(`FAIL  ${check.name.padEnd(30)} empty response (${ms} ms)`);
+    } else if (check.fields) {
+      const [row] = (JSON.parse(new TextDecoder().decode(body)) as { results?: Array<Record<string, unknown>> }).results ?? [];
+      const missing = row ? check.fields.filter((f) => !(f in row)) : ['any records'];
+      if (missing.length > 0) failures++;
+      console.log(
+        missing.length > 0
+          ? `FAIL  ${check.name.padEnd(30)} missing ${missing.join(', ')} (${ms} ms)`
+          : `OK    ${check.name.padEnd(30)} ${res.status}, fields match, ${ms} ms`,
+      );
     } else {
       console.log(`OK    ${check.name.padEnd(30)} ${res.status}, ${bytes} bytes, ${ms} ms`);
     }

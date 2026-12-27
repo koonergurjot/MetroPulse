@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "dev:api": "node --experimental-strip-types scripts/dev-api.ts",
     "build:stops": "node --experimental-strip-types scripts/build-stops.ts",
+    "build:places": "node --experimental-strip-types scripts/build-places.ts",
     "verify:sources": "node --experimental-strip-types scripts/verify-sources.ts",
     "test": "vitest run",
     "test:watch": "vitest",

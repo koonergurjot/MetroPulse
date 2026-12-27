@@ -57,6 +57,30 @@ export interface NearbyStop extends LatLng {
   code: string | null;
   name: string;
   distanceM: number;
+  /** Scheduled departures on a typical weekday, when the index carries a schedule. */
+  weekdayTrips?: number;
+  routes?: string[];
+}
+
+/** A school, park or similar. Shown for context, never scored. */
+export interface NearbyPlace extends LatLng {
+  kind: 'school' | 'childcare' | 'park' | 'library' | 'community';
+  name: string;
+  detail: string | null;
+  distanceM: number;
+}
+
+/**
+ * One line of the "Before you sign" brief. `ask` is something to raise with the
+ * landlord, `check` something to verify yourself, `good` a point in favour.
+ */
+export interface BriefItem {
+  id: string;
+  tone: 'ask' | 'check' | 'good';
+  title: string;
+  /** The public record behind it, in plain words. */
+  evidence: string;
+  url?: string;
 }
 
 export interface StopDeparture {
@@ -100,6 +124,8 @@ export interface CivicRecord extends LatLng {
   /** ISO-8601 date the record was opened/issued, when the dataset provides one. */
   date: string | null;
   distanceM: number;
+  /** Public page for this record, when the publisher provides one. */
+  url?: string;
   /** Free-form extras kept for the detail drawer; never used for scoring. */
   extra?: Record<string, unknown>;
 }
@@ -136,6 +162,10 @@ export interface PulseResponse {
     rentalIssues: CivicRecord[];
     roadEvents: CivicRecord[];
   };
+  /** Mapped flood-hazard area containing this point. Null when none, or when not checked (see `sources`). */
+  floodplain: { name: string; description: string | null; url: string | null } | null;
+  nearby: NearbyPlace[];
+  brief: BriefItem[];
   sources: Array<Omit<SourceResult<unknown>, 'data'>>;
   generatedAt: string;
   /** Wall-clock ms spent building this response. */

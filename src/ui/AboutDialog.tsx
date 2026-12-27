@@ -16,7 +16,7 @@ export default function AboutDialog({ open, onClose }: { open: boolean; onClose:
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-semibold text-white">About MetroPulse</h2>
-            <p className="mt-1 text-slate-400">Know the block before you sign: a map-first look at Metro Vancouver neighbourhoods and homes.</p>
+            <p className="mt-1 text-slate-400">Know the block before you sign: public records about a Metro Vancouver address, turned into questions to ask.</p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
@@ -32,9 +32,10 @@ export default function AboutDialog({ open, onClose }: { open: boolean; onClose:
           <h3 className="mb-1.5 font-semibold text-white">Live neighbourhood data</h3>
           <ul className="list-disc space-y-1 pl-5 text-slate-300">
             <li>BC Address Geocoder (Open Government Licence – BC)</li>
-            <li>City of Vancouver, Surrey and Burnaby open data (their Open Government Licences)</li>
+            <li>City of Vancouver open data (Open Government Licence – Vancouver): 311, permits, rental standards, street work, floodplain, parks, libraries, community centres</li>
+            <li>BC schools and licensed group child care (Open Government Licence – BC)</li>
             <li>DriveBC Open511 road events</li>
-            <li>TransLink GTFS and GTFS-Realtime (key required; stop index must be generated)</li>
+            <li>TransLink published schedule, refreshed weekly. Live predictions need an API key.</li>
           </ul>
           <p className="mt-2 text-slate-400">Missing sources show as unavailable rather than as a reassuring zero. The Pulse Score is an experimental summary, not a guarantee.</p>
         </section>

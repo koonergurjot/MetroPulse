@@ -7,8 +7,8 @@ name: Snapshot TransLink delays
 # the archive as expected, not a bug.
 #
 # Requires SUPABASE_URL and SUPABASE_SERVICE_KEY repository secrets to
-# persist anywhere durable. The scheduled job fails when storage secrets
-# are missing rather than discarding JSONL output with the disposable runner.
+# persist anywhere durable, plus TRANSLINK_API_KEY. Until all three exist the
+# job stops after the first step with a notice instead of failing every run.
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -19,16 +19,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - id: ready
+        env:
+          CONFIGURED: ${{ secrets.TRANSLINK_API_KEY != '' && secrets.SUPABASE_URL != '' && secrets.SUPABASE_SERVICE_KEY != '' }}
+        run: |
+          echo "ok=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          [ "$CONFIGURED" = true ] || echo "::notice::Snapshot skipped: storage or TransLink secrets are not set, so nothing is being archived."
 
-      - uses: actions/setup-node@v4
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v4
+
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - if: steps.ready.outputs.ok == 'true'
+        run: npm ci
 
-      - run: node --experimental-strip-types scripts/snapshot.ts
+      - if: steps.ready.outputs.ok == 'true'
+        run: node --experimental-strip-types scripts/snapshot.ts
         # A scheduled archive must never silently write to a disposable runner.
         # Local invocations can still use the JSONL development sink.
         env:

@@ -16,6 +16,33 @@ export interface GtfsStop {
   name: string;
   lat: number;
   lng: number;
+  /** Scheduled departures on a typical weekday. Undefined when the index has no schedule. */
+  weekdayTrips?: number;
+  /** Route names serving the stop, e.g. "R5" or "Expo Line". */
+  routes?: string[];
+}
+
+/** Baked by `npm run build:stops`. Arrays, not objects, to keep the file and parse time small. */
+export interface StopsFile {
+  generatedAt: string;
+  /** The weekday the trip counts describe, YYYY-MM-DD. */
+  serviceDate: string;
+  routes: string[];
+  stops: Array<[id: string, code: string, name: string, lat: number, lng: number, trips: number, routes: number[]]>;
+}
+
+export function parseStopsJson(text: string): GtfsStop[] {
+  const file = JSON.parse(text) as StopsFile;
+  if (!Array.isArray(file.stops) || !Array.isArray(file.routes)) throw new Error('stop index has an unexpected shape');
+  return file.stops.map(([stopId, code, name, lat, lng, weekdayTrips, routes]) => ({
+    stopId,
+    code: code || null,
+    name,
+    lat,
+    lng,
+    weekdayTrips,
+    routes: routes.map((i) => file.routes[i]),
+  }));
 }
 
 /** Grid cell size in degrees, ~1.1 km of latitude. Cheap and good enough. */
@@ -85,6 +112,8 @@ export class StopIndex {
             lat: stop.lat,
             lng: stop.lng,
             distanceM: Math.round(distanceM),
+            weekdayTrips: stop.weekdayTrips,
+            routes: stop.routes,
           });
         }
       }

@@ -82,6 +82,7 @@ export function skippedSource<T>(meta: SourceMeta, reason: string): SourceResult
 export function toPublicMessage(err: unknown): string {
   if (err instanceof UpstreamError) {
     if (err.message.includes('not configured')) return 'This data source is not configured on the server.';
+    if (err.message === 'dataset is being refreshed') return 'The city is refreshing this dataset; counts would be incomplete right now.';
     if (err.status === 429) return 'Upstream rate limit reached; showing what we have.';
     if (err.status && err.status >= 500) return 'The data provider is having trouble right now.';
     if (err.message === 'upstream timed out') return 'The data provider did not respond in time.';

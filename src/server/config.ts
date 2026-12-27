@@ -51,6 +51,8 @@ export const config = {
       buildingPermits: env('VANCOUVER_PERMITS_DATASET', 'issued-building-permits'),
       rentalStandards: env('VANCOUVER_RENTAL_DATASET', 'rental-standards-current-issues'),
       parks: env('VANCOUVER_PARKS_DATASET', 'parks'),
+      roadworks: env('VANCOUVER_ROADWORKS_DATASET', 'road-ahead-current-road-closures'),
+      floodplain: env('VANCOUVER_FLOODPLAIN_DATASET', 'designated-floodplain'),
     },
     attribution: 'Contains information licensed under the Open Government Licence – Vancouver',
     licence: 'OGL-Vancouver',
@@ -85,7 +87,7 @@ export const config = {
 
   /** Where the baked stop index is served from at runtime. */
   stops: {
-    path: env('STOP_INDEX_PATH', 'data/stops.sample.csv'),
+    path: env('STOP_INDEX_PATH', 'public/data/stops.json'),
   },
 
   /** Durable sink for the delay-observation snapshotter. Supabase when both are set. */

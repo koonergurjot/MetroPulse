@@ -2,7 +2,7 @@
 
 # 🏙️ MetroPulse
 
-### Know the block before you sign.
+### Check the address before you sign the lease.
 
 <p>
   <a href="https://github.com/koonergurjot/MetroPulse/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/koonergurjot/MetroPulse/ci.yml?label=CI&style=flat-square"></a>
@@ -12,9 +12,9 @@
   <img alt="Open data only" src="https://img.shields.io/badge/data-open%20%26%20licensed-f59e0b?style=flat-square">
 </p>
 
-The listing shows the kitchen. **MetroPulse helps you investigate the neighborhood.**
+The listing shows the kitchen. **MetroPulse gives you the questions to ask the landlord, each backed by a public record.**
 
-A map-first Lower Mainland explorer: a night-mode 3D map, price pins with deal signals, walk rings, planned SkyTrain, and a sourced block report for any address or pin.
+Enter a Metro Vancouver address and get a short "Before you sign" brief: open bylaw issues at that building, major construction and street work close by, flood mapping, how often transit really runs, and the schools, child care and parks within a walk. The map, scores and raw records sit underneath.
 
 [Explore the report](#-try-it-locally) · [Check coverage](#-where-does-it-work) · [**Contribute**](#-contribute) · [See the roadmap](docs/IMPLEMENTATION_PLAN.md) · [Read the blueprint](docs/BLUEPRINT.md)
 
@@ -92,7 +92,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000), enter an address, and expand the nearby records. The address report is the default screen. Shared reports use `/report/<address-slug>`.
 
-> **Transit setup:** the included ten-stop sample uses placeholder IDs. Generate the real stop index below to match live predictions. Without a TransLink key, transit predictions are unavailable; the rest of the report can still show available data.
+> **No keys needed.** The TransLink schedule and nearby places are committed under `public/data`. A TransLink key adds live delays and alerts on top.
 
 <details>
 <summary><strong>Try the API directly</strong></summary>
@@ -105,7 +105,7 @@ curl 'http://localhost:8787/api/health'
 
 Each source reports `ok`, `stale`, `error`, or `skipped`. Civic/transit failures can produce a partial `200` response with a withheld score. Invalid input and address-resolution failures have separate error responses.
 
-Coordinates currently lack municipality resolution, so civic categories are skipped for coordinate-only queries. Use a street address for the fullest report.
+A dropped pin is matched to its municipality through the BC geocoder. Checking a specific rental building still needs a street address.
 
 </details>
 
@@ -113,14 +113,12 @@ Coordinates currently lack municipality resolution, so civic categories are skip
 
 These are implemented adapters, **not a live availability guarantee**. Upstream endpoints and fields must be verified before launch.
 
-| Location | Transit¹ | DriveBC roads | 311 requests | Permits | Rental standards |
+| Location | Transit schedule¹ | Schools, child care | DriveBC roads | 311, permits, rental standards, street work, floodplain, parks | Score |
 | --- | --- | --- | --- | --- | --- |
 | Vancouver | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Surrey | ✓ | ✓ | — | ✓ | — |
-| Burnaby | ✓ | ✓ | — | ✓ | — |
-| Other Metro Vancouver locations | ✓ | ✓ | — | — | — |
+| Rest of Metro Vancouver | ✓ | ✓ | ✓ | — | — |
 
-¹ Transit requires a working API key and real stop index. DriveBC coverage does not include every local road closure. “—” means no adapter yet. Missing data appears as unavailable, rather than a reassuring zero.
+¹ Live delays and alerts also need a TransLink key. Surrey publishes permits without coordinates and Burnaby has no permit layer, so neither can be placed near an address yet. “—” means no adapter yet. Missing data appears as unavailable, rather than a reassuring zero. While a city dataset is being republished it is reported as unavailable, because partial counts would look like good news.
 
 ## ⚙️ One address → one report
 
@@ -138,7 +136,8 @@ flowchart LR
 
 | Want to explore… | Start here |
 | --- | --- |
-| The address report | [`src/components/LiveDemo.tsx`](src/components/LiveDemo.tsx) |
+| The "Before you sign" brief | [`src/server/brief.ts`](src/server/brief.ts) |
+| The address report | [`src/ui/ReportPanel.tsx`](src/ui/ReportPanel.tsx) |
 | How sources are combined | [`src/server/pulse.ts`](src/server/pulse.ts) |
 | Score calculations | [`src/server/score.ts`](src/server/score.ts) |
 | The transit archive | [`scripts/snapshot.ts`](scripts/snapshot.ts) |
@@ -147,16 +146,16 @@ flowchart LR
 ## 🛠️ Open the toolbox
 
 <details>
-<summary><strong>Build the real transit stop index</strong></summary>
+<summary><strong>Rebuild the transit schedule and places data</strong></summary>
 
 ```bash
 curl -fL https://gtfs-static.translink.ca/gtfs/google_transit.zip -o /tmp/gtfs.zip
-unzip -o -d /tmp/gtfs /tmp/gtfs.zip stops.txt
-npm run build:stops /tmp/gtfs/stops.txt data/stops.csv
-STOP_INDEX_PATH=data/stops.csv TRANSLINK_API_KEY=your-key npm run dev:api
+unzip -o -d /tmp/gtfs /tmp/gtfs.zip
+npm run build:stops /tmp/gtfs
+npm run build:places
 ```
 
-Refresh the index when static GTFS changes. Cloudflare Workers need an HTTPS URL to the generated CSV; local file paths only work with the Node API.
+[`refresh-data.yml`](.github/workflows/refresh-data.yml) does this weekly and opens a pull request. Home-based child care is left out on purpose, since those records can name a private person at their home.
 
 </details>
 
@@ -167,7 +166,7 @@ Refresh the index when static GTFS changes. Cloudflare Workers need an HTTPS URL
 | --- | --- |
 | `TRANSLINK_API_KEY` | Required for transit predictions and alerts |
 | `BC_GEOCODER_API_KEY` | Optional DataBC key for higher rate limits |
-| `STOP_INDEX_PATH` | Local CSV or hosted HTTPS URL for real stop IDs |
+| `STOP_INDEX_PATH` | Optional override for the committed stop index (JSON or GTFS CSV, file or HTTPS URL) |
 | `DEFAULT_RADIUS_M` / `MAX_RADIUS_M` | Search radius bounds; defaults 800 / 2000 |
 | `FANOUT_BUDGET_MS` | Upstream fan-out budget; default 6000 ms |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` | Durable transit archive storage |
@@ -183,14 +182,14 @@ Upstream URLs and dataset IDs are overridable in [`config.ts`](src/server/config
 npm run verify:sources
 ```
 
-This currently checks reachability and nonempty responses. It does not validate field mappings, count completeness, or score accuracy. The test suite uses fixtures and does not establish live provider availability.
+This checks reachability and, for city datasets, that every field the adapters read still exists. It does not check score accuracy. The test suite uses fixtures and does not establish live provider availability.
 
 </details>
 
 <details>
 <summary><strong>Deploy to Cloudflare Workers</strong></summary>
 
-Set `STOP_INDEX_PATH` in [`wrangler.jsonc`](wrangler.jsonc) to a hosted real stop index and configure the API secret:
+Everything works without secrets. To add live transit, set the TransLink key first:
 
 ```bash
 npx wrangler secret put TRANSLINK_API_KEY
@@ -205,7 +204,7 @@ For Git-integrated deployments, use `npm run build` as the build command and `np
 <details>
 <summary><strong>Collect transit history</strong></summary>
 
-[`snapshot.yml`](.github/workflows/snapshot.yml) polls every five minutes on GitHub Actions using Node 22. Configure repository secrets `TRANSLINK_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_KEY`; scheduled runs fail if durable storage is missing.
+[`snapshot.yml`](.github/workflows/snapshot.yml) polls every five minutes on GitHub Actions using Node 22. Configure repository secrets `TRANSLINK_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_KEY`; until all three are set, scheduled runs stop early with a notice and nothing is archived.
 
 Local snapshot runs can still use JSONL for development:
 
@@ -223,8 +222,10 @@ Before production collection: finish archive identity, database access protectio
 - [x] Explained scores and source attribution
 - [x] Inspectable civic records and explicit unavailable states
 - [x] Transit-choice and half-coverage scoring regression fixes
-- [ ] Validated provider schemas, status/date filters, and complete counts
-- [ ] Automated real stop-index refresh and municipality lookup for coordinates
+- [x] Status/date filters, field checks and partial-dataset detection
+- [x] Automated schedule refresh and municipality lookup for dropped pins
+- [ ] PNG share cards (most social sites do not show SVG previews)
+- [ ] Permits for Surrey (needs geocoding) and civic data beyond Vancouver
 - [ ] Reliable historical aggregates and collection monitoring
 - [ ] Filterable activity map
 - [ ] Saved addresses and commute-watch digests
@@ -246,8 +247,7 @@ npm ci && npm test      # Node 22.6+, no API keys needed
 | --- | --- |
 | Add your city (Richmond, New Westminster, Coquitlam…) | [Adding a municipality](docs/ADDING_A_MUNICIPALITY.md): one adapter plus one registry entry |
 | Make the data more trustworthy | Add fixture tests for the Vancouver adapter (see `drivebc.test.ts` as a template), or make `verify:sources` check field names |
-| Make the score more honest | Filter permits and 311 requests by status and date (the score says “recent” and “open”; the queries do not filter yet) |
-| Work on the map | Show raw civic records on the map; add a municipality lookup for coordinate-only queries |
+| Work on the map | Show raw civic records on the map; label what each dot is |
 | Bring real listings | Implement a licensed `ListingProvider` (no scraping, see the note above) |
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules (explainable scores, honest missing-data states, attribution) and look for [`good first issue`](https://github.com/koonergurjot/MetroPulse/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Participation is covered by the [Code of Conduct](CODE_OF_CONDUCT.md); security reports go through [SECURITY.md](SECURITY.md).

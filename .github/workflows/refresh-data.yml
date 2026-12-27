@@ -1,0 +1,46 @@
+name: Refresh baked data
+
+# Rebuilds public/data (TransLink schedule, schools, child care, parks) and
+# opens a pull request when something changed. No API keys needed.
+#
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests". Without it the branch is still pushed for review.
+on:
+  schedule:
+    - cron: '23 11 * * 1'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build data
+        run: |
+          curl -fL --retry 3 https://gtfs-static.translink.ca/gtfs/google_transit.zip -o "$RUNNER_TEMP/gtfs.zip"
+          unzip -q -o -d "$RUNNER_TEMP/gtfs" "$RUNNER_TEMP/gtfs.zip"
+          npm run build:stops "$RUNNER_TEMP/gtfs"
+          npm run build:places
+      - run: npm test
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- public/data; then echo "No change."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C chore/refresh-data
+          git commit -m "chore: refresh transit schedule and places" -- public/data
+          git push --force origin chore/refresh-data
+          gh pr view chore/refresh-data --json state --jq .state | grep -q OPEN || \
+            gh pr create --head chore/refresh-data --title "Refresh transit schedule and places" --body "Automated weekly rebuild of public/data."
